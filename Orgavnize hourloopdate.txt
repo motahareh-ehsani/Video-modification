@@ -1,0 +1,28 @@
+$rootFolder = "C:/Users/Nothospan Vision/Desktop/10mins"
+
+# Regular expression pattern for filenames like HH-MM-SS.avi
+$timePattern = '(\d{2})-(\d{2})-(\d{2})'
+
+Get-ChildItem -Path $rootFolder -Directory | ForEach-Object {
+    $cameraIP = $_.Name
+    $cameraPath = $_.FullName
+
+    Get-ChildItem -Path $cameraPath -Directory | ForEach-Object {
+        $dateFolder = $_.FullName
+        Write-Host "📂 Organizing for $cameraIP on date $($_.Name)..."
+
+        Get-ChildItem -Path $dateFolder -Filter *.avi | ForEach-Object {
+            if ($_ -match $timePattern) {
+                $hour = $matches[1]
+                $hourFolder = Join-Path -Path $dateFolder -ChildPath "hour_$hour"
+                if (-not (Test-Path $hourFolder)) {
+                    New-Item -Path $hourFolder -ItemType Directory | Out-Null
+                }
+
+                $destination = Join-Path -Path $hourFolder -ChildPath $_.Name
+                Move-Item -Path $_.FullName -Destination $destination
+                Write-Host "📦 Moved $($_.Name) to hour_$hour"
+            }
+        }
+    }
+}
