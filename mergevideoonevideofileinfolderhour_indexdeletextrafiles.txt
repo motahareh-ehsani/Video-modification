@@ -1,0 +1,87 @@
+$rootFolder = "C:/Users/Nothospan Vision/Desktop/10mins"
+
+# Loop through each IP folder
+Get-ChildItem -Path $rootFolder -Directory | ForEach-Object {
+    $cameraIPFolder = $_.FullName
+    $cameraIP = $_.Name
+
+    # Loop through each date folder
+    Get-ChildItem -Path $cameraIPFolder -Directory | ForEach-Object {
+        $dateFolder = $_.FullName
+        $date = $_.Name
+        Write-Host "`n📅 Processing date folder: $dateFolder"
+
+        # Loop through each hour folder
+        Get-ChildItem -Path $dateFolder -Directory | Where-Object { $_.Name -like "hour_*" } | ForEach-Object {
+            $hourFolder = $_.FullName
+            $hourName = $_.Name
+            Write-Host "`n🕒 Processing hour folder: $hourFolder"
+
+            $aviFiles = Get-ChildItem -Path $hourFolder -Filter *.avi | Sort-Object Name
+            if ($aviFiles.Count -eq 0) {
+                Write-Host "❌ No .avi files in $hourFolder"
+                return
+            }
+
+            $convertedFiles = @()
+            $index = 0
+            foreach ($avi in $aviFiles) {
+                $aviPath = $avi.FullName
+                $mp4Path = Join-Path $hourFolder ("converted_$index.mp4")
+                ffmpeg -i "$aviPath" -vcodec libx264 -crf 30 -preset fast "$mp4Path"
+                if (Test-Path $mp4Path) {
+                    $convertedFiles += $mp4Path
+                }
+                $index++
+            }
+
+            if ($convertedFiles.Count -eq 0) {
+                Write-Host "❌ No videos converted in $hourFolder"
+                return
+            }
+
+            # Create input.txt
+            $inputFile = Join-Path $hourFolder "input.txt"
+            if (Test-Path $inputFile) { Remove-Item $inputFile }
+            $convertedFiles | ForEach-Object {
+                $escapedPath = $_ -replace "\\", "/"
+                Add-Content -Path $inputFile -Value "file '$escapedPath'"
+            }
+
+            # Index file (for reference, optional)
+            $indexFile = Join-Path $hourFolder "merged_index.txt"
+            if (Test-Path $indexFile) { Remove-Item $indexFile }
+            $convertedFiles | ForEach-Object -Begin { $i = 0 } -Process {
+               $originalFile = $aviFiles[$i].Name
+               $convertedFile = "converted_$i.mp4"
+               Add-Content -Path $indexFile -Value ("$i. $originalFile → $convertedFile")
+               $i++
+            }
+
+            # Final merged video path: directly in hourFolder
+            $finalName = "${hourName}__${date}__${cameraIP}.mp4"
+            $mergedOutput = Join-Path $hourFolder $finalName
+
+            # Merge using ffmpeg
+            ffmpeg -f concat -safe 0 -i "$inputFile" -c:v libx264 -crf 30 -preset fast "$mergedOutput"
+
+            if (Test-Path $mergedOutput) {
+                Write-Host "✅ Merged video created: $mergedOutput"
+
+                # Cleanup
+                $aviFiles | ForEach-Object {
+                    Remove-Item -Path $_.FullName -Force
+                }
+                $convertedFiles | ForEach-Object {
+                    Remove-Item -Path $_ -Force
+                }
+                if (Test-Path $inputFile) { Remove-Item $inputFile -Force }
+                if (Test-Path $indexFile) { Remove-Item $indexFile -Force }
+
+                Write-Host "🧼 Cleanup done for: $hourFolder"
+            } else {
+                Write-Host "❌ Merge failed in $hourFolder"
+            }
+        }
+    }
+}
