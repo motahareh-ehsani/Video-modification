@@ -1,0 +1,37 @@
+deletion of black videos in 6/6 for camera IP 101-120
+$rootFolder = "C:/Users/Nothospan Vision/Desktop/10mins"
+
+# Define night hours (two-digit format)
+$nightHours = @("00","01","02","03","04","05","12","13","14","15","16","17")
+
+# Generate camera IP list 192.168.8.101 - 192.168.8.120
+$cameraIPs = 101..120 | ForEach-Object { "192.168.8.$_" }
+
+# Loop through each camera IP folder
+Get-ChildItem -Path $rootFolder -Directory | ForEach-Object {
+    $cameraIPFolder = $_.FullName
+    $cameraIP = $_.Name  # e.g. "192.168.8.101"
+
+    if ($cameraIPs -contains $cameraIP) {
+        # Loop through each date folder
+        Get-ChildItem -Path $cameraIPFolder -Directory | ForEach-Object {
+            $dateFolder = $_.FullName
+            Write-Host "`n📅 Scanning: $dateFolder"
+
+            # Delete night hour folders
+            Get-ChildItem -Path $dateFolder -Directory | Where-Object {
+                $_.Name -match "^hour_(\d{2})$" -and $nightHours -contains $matches[1]
+            } | ForEach-Object {
+                $hourFolder = $_.FullName
+                try {
+                    Remove-Item -Path $hourFolder -Recurse -Force
+                    Write-Host "🗑️ Deleted night folder: $hourFolder"
+                } catch {
+                    Write-Host "❌ Failed to delete: $hourFolder — $_"
+                }
+            }
+        }
+    } else {
+        Write-Host "⚠️ Skipping folder $cameraIP (not in 192.168.8.101–120 range)"
+    }
+}

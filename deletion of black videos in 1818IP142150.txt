@@ -1,0 +1,61 @@
+deletion of black videos in 18/18for camera IP 141-150 
+$rootFolder = "C:/Users/Nothospan Vision/Desktop/10mins"
+$startDate = Get-Date "2025-04-07"  # Day 1 = Light (no deletions)
+
+# Loop through each camera folder
+Get-ChildItem -Path $rootFolder -Directory | ForEach-Object {
+    $cameraIPFolder = $_.FullName
+
+    # Loop through each date folder
+    Get-ChildItem -Path $cameraIPFolder -Directory | ForEach-Object {
+        $dateFolder = $_.FullName
+        $dateName   = $_.Name  # format YYYY-MM-DD
+        try {
+            $currentDate = Get-Date $dateName -ErrorAction Stop
+        } catch {
+            Write-Host "⚠️ Skipping invalid folder name: $dateName"
+            return
+        }
+
+        $daysPassed = ($currentDate - $startDate).Days
+        if ($daysPassed -lt 0) { return }  # before experiment start
+
+        # Determine cycle phase
+        $cycleDay = ($daysPassed % 3)
+
+        if ($cycleDay -eq 1) {
+            # Phase 1 → 00–17 dark
+            $nightHours = "00","01","02","03","04","05","06","07","08","09","10","11","12","13","14","15","16","17"
+        }
+        elseif ($cycleDay -eq 2) {
+            # Phase 2 → 12–23 dark
+            $nightHours = "12","13","14","15","16","17","18","19","20","21","22","23"
+        }
+        else {
+            # Phase 0 → Light, unless it's the "carry-over" 00–05
+            $nightHours = @()
+            $prevCycleDay = (($daysPassed - 1) % 3)
+            if ($prevCycleDay -eq 2) {
+                # Yesterday was 12–23 → add overlap 00–05
+                $nightHours = "00","01","02","03","04","05"
+            }
+        }
+
+        Write-Host "`n📅 $dateName (night hours = $($nightHours -join ','))"
+
+        # Delete night folders
+        if ($nightHours.Count -gt 0) {
+            Get-ChildItem -Path $dateFolder -Directory | Where-Object {
+                $_.Name -match "^hour_(\d{2})$" -and $nightHours -contains $matches[1]
+            } | ForEach-Object {
+                $hourFolder = $_.FullName
+                try {
+                    Remove-Item -Path $hourFolder -Recurse -Force
+                    Write-Host "🗑️ Deleted: $hourFolder"
+                } catch {
+                    Write-Host "❌ Failed: $hourFolder — $_"
+                }
+            }
+        }
+    }
+}
