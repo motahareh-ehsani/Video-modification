@@ -1,0 +1,68 @@
+# ---------------- CONFIG ----------------
+$rootFolder = "E:/10mins"
+$brightnessThreshold = 0.08   # 0–1 scale, lower = stricter black detection
+$tempFrame = "$env:TEMP\temp_frame.jpg"
+
+# Load necessary .NET assembly for image processing
+Add-Type -AssemblyName System.Drawing
+
+# ---------------- PROCESSING ----------------
+Get-ChildItem -Path $rootFolder -Recurse -Include *.mp4,*.avi,*.mkv -File | ForEach-Object {
+    $video = $_.FullName
+    Write-Host "`n🔎 Checking: $video"
+
+    # Get video duration in seconds
+    $durationStr = (& ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$video")
+    if (-not [double]::TryParse($durationStr, [ref]$duration)) {
+        Write-Host "⚠️ Could not read duration, skipping."
+        return
+    }
+    $duration = [math]::Round([double]$duration)
+
+    # Take a frame from the middle of the video
+    $middleTime = [math]::Floor($duration / 2)
+    $ffmpegResult = & ffmpeg -y -ss $middleTime -i "$video" -frames:v 1 "$tempFrame" 2>&1
+    if (-not (Test-Path $tempFrame)) {
+        Write-Host "⚠️ Failed to extract frame, skipping."
+        return
+    }
+
+    # Load image and compute average brightness
+    try {
+        $bitmap = [System.Drawing.Bitmap]::FromFile($tempFrame)
+        $width = $bitmap.Width
+        $height = $bitmap.Height
+        $total = 0
+        for ($x=0; $x -lt $width; $x++) {
+            for ($y=0; $y -lt $height; $y++) {
+                $pixel = $bitmap.GetPixel($x,$y)
+                # Compute luminance using standard formula
+                $lum = (0.299*$pixel.R + 0.587*$pixel.G + 0.114*$pixel.B)/255
+                $total += $lum
+            }
+        }
+        $avgBrightness = $total / ($width * $height)
+        $bitmap.Dispose()
+    } catch {
+        Write-Host "⚠️ Failed to process image: $_"
+        Remove-Item $tempFrame -ErrorAction SilentlyContinue
+        return
+    }
+
+    Remove-Item $tempFrame -Force
+
+    Write-Host ("📊 Average brightness = {0:N3}" -f $avgBrightness)
+
+    if ($avgBrightness -lt $brightnessThreshold) {
+        # Show message AND delete immediately
+        Write-Host "🗑️ Deleting dark video: $video" -ForegroundColor Cyan
+        try {
+            Remove-Item -Path $video -Force
+            Write-Host "✅ Deleted: $video" -ForegroundColor Green
+        } catch {
+            Write-Host "❌ Failed to delete: $video — $_" -ForegroundColor Red
+        }
+    } else {
+        Write-Host "✅ Keep: $video"
+    }
+}
