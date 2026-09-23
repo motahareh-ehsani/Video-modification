@@ -1,0 +1,88 @@
+
+# ── Configuration ──────────────────────────────────────────────────────────────
+$RootSource  = "C:\Users\Nothospan Vision\Desktop\video10min"
+$BackupRoot  = "C:\backup08.24-08.31"
+$CameraIPs = 101..160 | ForEach-Object { "192.168.20.$_" }
+$DateFrom    = [datetime]"2026-08-24"
+$DateTo      = [datetime]"2026-08-31"
+# ───────────────────────────────────────────────────────────────────────────────
+
+foreach ($CameraIP in $CameraIPs) {
+
+    $lastOctet = $CameraIP.Split(".")[-1]
+    $Backup    = Join-Path $BackupRoot $lastOctet
+
+    New-Item -ItemType Directory -Path $Backup -Force | Out-Null
+
+    $copiedCount  = 0
+    $skippedCount = 0
+
+    Write-Host "`n========================================" -ForegroundColor Cyan
+    Write-Host "Processing camera: $CameraIP" -ForegroundColor Cyan
+    Write-Host "Destination      : $Backup" -ForegroundColor Gray
+
+    $cameraPath   = Join-Path $RootSource $CameraIP
+    $cameraFolder = Get-Item -Path $cameraPath -ErrorAction SilentlyContinue
+
+    if (-not $cameraFolder) {
+        Write-Host "  ERROR: Camera folder not found: $cameraPath" -ForegroundColor Red
+        Write-Host "  Skipping this camera." -ForegroundColor Yellow
+        continue
+    }
+
+    Write-Host "  Camera folder found: $($cameraFolder.FullName)" -ForegroundColor Green
+
+    Get-ChildItem -Path $cameraFolder.FullName -Directory |
+    ForEach-Object {
+        $dateFolder = $_
+        $folderDate = $null
+
+        try {
+            $folderDate = [datetime]::ParseExact($dateFolder.Name, "yyyy-MM-dd",
+                [System.Globalization.CultureInfo]::InvariantCulture)
+        } catch {
+            Write-Host "  Skipping (not a date folder): [$($dateFolder.Name)]" -ForegroundColor DarkGray
+            return
+        }
+
+        if ($folderDate -lt $DateFrom -or $folderDate -gt $DateTo) {
+            Write-Host "  Skipping (outside date range): [$($dateFolder.Name)]" -ForegroundColor DarkGray
+            return
+        }
+
+        Write-Host "  Processing date folder: $($dateFolder.Name)" -ForegroundColor Cyan
+
+        Get-ChildItem -Path $dateFolder.FullName -Recurse `
+                      -Include *.avi, *.mp4, *.mov, *.mkv `
+                      -ErrorAction SilentlyContinue |
+        ForEach-Object {
+            $file     = $_
+            $safeDate = $dateFolder.Name
+            $destName = "${CameraIP}__${safeDate}__$($file.Name)"
+            $destPath = Join-Path $Backup $destName
+
+            if (Test-Path $destPath) {
+                Write-Host "    Skipping duplicate: $destName" -ForegroundColor DarkYellow
+                $skippedCount++
+                return
+            }
+
+            try {
+                Copy-Item -Path $file.FullName -Destination $destPath -ErrorAction Stop
+                Write-Host "    Copied: $destName" -ForegroundColor Green
+                $copiedCount++
+            }
+            catch {
+                Write-Host "    ERROR copying $($file.Name): $_" -ForegroundColor Red
+            }
+        }
+    }
+
+    Write-Host "`n  === Camera $CameraIP done ===" -ForegroundColor Cyan
+    Write-Host "  Copied  : $copiedCount"  -ForegroundColor Green
+    Write-Host "  Skipped : $skippedCount" -ForegroundColor Yellow
+}
+
+Write-Host "`n========================================" -ForegroundColor Cyan
+Write-Host "All cameras processed. Press any key to close..." -ForegroundColor Cyan
+pause
